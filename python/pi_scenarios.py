@@ -12,9 +12,9 @@ The first supported PI scenario is the ER M2 fit with:
     - Hill coefficient n fixed at 4
     - K_act, k_on, k_off, d_x and k_clear fitted together
 
-Source:
-    fit_er_pincus_clearance.py
-    M2 — clearance, n fixed at 4
+The OX PI scenario family keeps the canonical OX kinetic
+parameterisation unchanged and varies only the effective-input
+decay assumption.
 
 IMPORTANT INTERPRETATION
 ------------------------
@@ -23,7 +23,7 @@ k_clear describes decay of the EFFECTIVE INPUT seen by the sensor:
     dS/dt = -k_clear * S
 
 It must not be interpreted automatically as chemical degradation or
-physical clearance of DTT from the medium.
+physical clearance of DTT or H2O2 from the medium.
 
 No SBML file is modified by this module.
 """
@@ -76,6 +76,63 @@ SCENARIOS = {
         "interpretation": (
             "k_clear parameterises decay of effective sensor drive, "
             "not necessarily physical DTT clearance."
+        ),
+    },
+
+    "ox_pi_reference": {
+        "variant": "ox",
+        "description": (
+            "OX physics-informed reference scenario: canonical OX kinetics "
+            "with exponentially decaying effective sensor input."
+        ),
+
+        # IMPORTANT:
+        # No canonical OX kinetic parameter is overridden here.
+        # This scenario changes only the effective-input assumption.
+        "parameter_overrides": {},
+
+        # h^-1
+        "k_clear": 1.95,
+
+        "provenance": (
+            "ox_identifiability.py model comparison and "
+            "validate_pi_ox.py runtime validation; "
+            "window-supported reference effective-input decay rate"
+        ),
+
+        "interpretation": (
+            "k_clear parameterises decay of effective OX sensor drive, "
+            "not necessarily physical extracellular H2O2 clearance."
+        ),
+    },
+
+    "ox_pi_systematic": {
+        "variant": "ox",
+        "description": (
+            "OX physics-informed systematic alternative: canonical OX "
+            "kinetics with exponentially decaying effective sensor input."
+        ),
+
+        # IMPORTANT:
+        # No canonical OX kinetic parameter is overridden here.
+        # This scenario changes only the effective-input assumption.
+        "parameter_overrides": {},
+
+        # h^-1
+        "k_clear": 3.30,
+
+        "provenance": (
+            "ox_identifiability.py model comparison and "
+            "validate_pi_ox.py runtime validation; "
+            "unmix-supported systematic alternative effective-input "
+            "decay rate"
+        ),
+
+        "interpretation": (
+            "Systematic alternative representing quantification-method "
+            "uncertainty. k_clear parameterises decay of effective OX "
+            "sensor drive, not necessarily physical extracellular "
+            "H2O2 clearance."
         ),
     },
 }
@@ -170,9 +227,35 @@ def _self_check():
     Fail loudly if the registry is accidentally edited into an
     inconsistent state.
     """
+
+    # ------------------------------------------------------------------
+    # Frozen scenario
+    # ------------------------------------------------------------------
+
+    frozen = SCENARIOS["frozen"]
+
+    if frozen["variant"] is not None:
+        raise RuntimeError(
+            "Frozen scenario must remain variant-independent."
+        )
+
+    if frozen["parameter_overrides"]:
+        raise RuntimeError(
+            "Frozen scenario must not contain parameter overrides."
+        )
+
+    if frozen["k_clear"] != 0.0:
+        raise RuntimeError(
+            "Frozen scenario must have k_clear = 0."
+        )
+
+    # ------------------------------------------------------------------
+    # ER validated scenario
+    # ------------------------------------------------------------------
+
     er = SCENARIOS["er_m2_n4"]
 
-    expected = {
+    expected_er = {
         "K_act_er": 929.5,
         "n_er": 4.0,
         "k_on_er": 3.474,
@@ -180,7 +263,12 @@ def _self_check():
         "d_x_er": 1.755,
     }
 
-    if er["parameter_overrides"] != expected:
+    if er["variant"] != "er":
+        raise RuntimeError(
+            "ER M2 n=4 scenario must be restricted to variant 'er'."
+        )
+
+    if er["parameter_overrides"] != expected_er:
         raise RuntimeError(
             "ER M2 n=4 parameter registry does not match the "
             "validated fitted parameter set."
@@ -188,25 +276,85 @@ def _self_check():
 
     if abs(er["k_clear"] - 0.5032) > 1e-12:
         raise RuntimeError(
-            "ER M2 n=4 k_clear does not match the validated fitted value."
+            "ER M2 n=4 k_clear does not match the "
+            "validated fitted value."
         )
 
-    if SCENARIOS["frozen"]["parameter_overrides"]:
+    # ------------------------------------------------------------------
+    # OX reference scenario
+    # ------------------------------------------------------------------
+
+    ox_reference = SCENARIOS["ox_pi_reference"]
+
+    if ox_reference["variant"] != "ox":
         raise RuntimeError(
-            "Frozen scenario must not contain parameter overrides."
+            "OX PI reference scenario must be restricted to variant 'ox'."
         )
 
-    if SCENARIOS["frozen"]["k_clear"] != 0.0:
+    if ox_reference["parameter_overrides"]:
         raise RuntimeError(
-            "Frozen scenario must have k_clear = 0."
+            "OX PI reference must not contain kinetic parameter overrides."
         )
 
+    if abs(ox_reference["k_clear"] - 1.95) > 1e-12:
+        raise RuntimeError(
+            "OX PI reference k_clear does not match the "
+            "validated candidate value."
+        )
+
+    # ------------------------------------------------------------------
+    # OX systematic alternative
+    # ------------------------------------------------------------------
+
+    ox_systematic = SCENARIOS["ox_pi_systematic"]
+
+    if ox_systematic["variant"] != "ox":
+        raise RuntimeError(
+            "OX PI systematic scenario must be restricted to variant 'ox'."
+        )
+
+    if ox_systematic["parameter_overrides"]:
+        raise RuntimeError(
+            "OX PI systematic scenario must not contain "
+            "kinetic parameter overrides."
+        )
+
+    if abs(ox_systematic["k_clear"] - 3.30) > 1e-12:
+        raise RuntimeError(
+            "OX PI systematic k_clear does not match the "
+            "validated candidate value."
+        )
+
+    # ------------------------------------------------------------------
+    # Cross-variant protection
+    # ------------------------------------------------------------------
+
+    try:
+        validate_scenario_for_variant("er_m2_n4", "ox")
+    except ValueError:
+        pass
+    else:
+        raise RuntimeError(
+            "ER-specific PI scenario was incorrectly accepted for OX."
+        )
+
+    for name in ("ox_pi_reference", "ox_pi_systematic"):
+        try:
+            validate_scenario_for_variant(name, "er")
+        except ValueError:
+            pass
+        else:
+            raise RuntimeError(
+                f"OX-specific PI scenario {name!r} was incorrectly "
+                "accepted for ER."
+            )
 
 _self_check()
 
 
 if __name__ == "__main__":
     print("Available physics-informed scenarios:")
+
     for name in available_scenarios():
         scenario = SCENARIOS[name]
 
@@ -217,8 +365,10 @@ if __name__ == "__main__":
 
         if scenario["parameter_overrides"]:
             print("  parameter overrides:")
+
             for pname, value in scenario["parameter_overrides"].items():
                 print(f"    {pname} = {value}")
+
         else:
             print("  parameter overrides: none")
-            
+
